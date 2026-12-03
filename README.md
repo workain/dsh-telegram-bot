@@ -13,8 +13,8 @@ Installation, bot token, the allowlist, `/start`, `/sessions` and a test prompt.
 ### Enable Threaded mode
 
 <p align="center">
-  <a href="docs/threaded-mode.gif">
-    <img src="docs/threaded-mode.gif" alt="BotFather: Bot Settings → Threaded mode → Enable" width="320">
+  <a href="docs/bot-setting.gif">
+    <img src="docs/bot-setting.gif" alt="BotFather: Bot Settings → Threaded mode → Enable" width="320">
   </a>
 </p>
 
@@ -23,23 +23,30 @@ BotFather: **Bot Settings → Threaded mode → Enable**. Then enable **Disallow
 ## Features
 
 - One Telegram topic per DSH session; Web and Telegram use the same session.
-- Telegram mirrors only turns initiated from Telegram; turns started in the Web UI stay in Web.
+- Telegram mirrors turns initiated from Telegram; turns started in the Web UI stay in Web unless **Show turns from other clients** is on. When it is on, Web-started goal rounds are mirrored too; goals started from Telegram always show their panel and rounds.
 - `/sessions` lists workspaces and existing sessions, and can create a new session in a selected workspace.
-- Assistant answers stream into the topic with Telegram Markdown formatting.
-- Reasoning and tool calls are shown as temporary messages and removed after the answer. Each tool-call entry is capped at two lines.
-- Inline controls for model, reasoning effort, permission mode and context usage.
+- A `typing…` action is shown in the topic while its turn runs and stops when the answer is ready.
+- Assistant answers stream into the topic with Telegram Markdown formatting. Messages sent while the agent is working are queued and processed after the current turn; `/clear` removes that queue without stopping the current answer.
+- Replies, quotes and forwards keep their context. Ordinary messages are passed unchanged; only replies, quoted parts and forwarded messages get a short context block. A replied-to photo or document is attached when Telegram allows the bot to download it.
+- An answer that ends with `[SILENT]` posts nothing more: the marker is cut, and when nothing else is left the reply message is not sent. A session that already answered with a topic send can end its turn this way.
+- Reasoning and tool calls are shown as temporary messages and removed as soon as the final answer is ready. Each tool-call entry is capped at three mobile lines.
+- Inline controls for model, reasoning effort, permission mode and context usage. The model picker uses the same provider → model catalog as the Web UI; the effort picker lists that model's own reasoning efforts. These settings belong to the DSH session: a change made in Telegram is written to the session, and a change made in the Web UI is read back before the menu or the next turn.
 - Tool approvals with **Deny** / **Allow** buttons.
 - `ask_user_question` support: options, multi-select, custom answers and plan review.
 - Documents and photos sent in a session topic are saved as DSH attachments and passed to the agent.
-- `/last`, `/rename`, `/fork`, `/stop`, `/restart`, `/status` and `/menu`.
+- Each prompt from Telegram records its sender on the message source as `principal`, the field DSH uses for who is behind a user message: `{ kind: 'telegram-user', channel: 'telegram', id: '123', name: 'Ana Silva', username: 'ana', chat: { id, thread, name } }`. Scripts and plugins that read session logs can tell which allowed user wrote what.
+- `/new`, `/last`, `/goal`, `/rename`, `/fork`, `/clear`, `/stop`, `/restart`, `/status` and `/menu`.
+- `/goal` shows the current DSH goal and the command hints. `/goal <objective>` creates or replaces the goal and starts working immediately; `/goal edit <objective>` updates the objective and resumes a paused, blocked or disarmed goal; `/goal pause`, `/goal resume` and `/goal clear` manage the current goal. `/goal <objective>` and `/goal edit <objective>` replace the current panel with one fresh message; later goal changes edit that message in place. The panel is never pinned. A goal created only in the Web UI gets its panel when **Show turns from other clients** is on and its first round is mirrored; after that it uses the same goal panel as a Telegram-started goal.
+- `/new` in a session topic starts a fresh DSH session in the same workspace and binds it to the same topic; the previous session stays in DSH. In All it opens a new session topic.
 - `/fork [name]` creates a DSH session fork in a new Telegram topic; without a name it uses the previous title plus the branch number.
 - The session picker also has **🔀 Continue in Telegram fork**; automatic fork topics end with `(N)`.
+- **▶️ Continue in Telegram** from All opens a fresh topic for the session. From inside a topic it continues in that topic. The previous topic stays in Telegram and can be deleted manually; reusing it from All is unsafe because Telegram can keep accepting messages for a topic deleted in the client.
 - English and Russian bot messages.
 - Bot token stays in the DSH credential store.
 
 ## Requirements
 
-- DSH `0.2.1-rc.2` or newer, Node.js 22+.
+- DSH `0.2.1-rc.2` or newer (including the `0.2.2` release candidates, e.g. `0.2.2-rc.5`), below `0.3.0`; Node.js 22+.
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 - **Threaded mode** enabled in BotFather, **Topics** enabled in the bot chat, and **Disallow users to create new threads** enabled.
 
@@ -71,6 +78,7 @@ Restart `dsh web` after installing or updating the plugin. Then open **Settings 
 | Allowed chats | Telegram chat ids or `@channelnames` |
 | Show model thinking | Show reasoning in a temporary message |
 | Show tool calls | Show tool calls in a temporary message |
+| Show turns from other clients | Also show turns started in the Web UI, scheduled tasks and Web-started goals in the session's topic (`mirrorTurns`); off by default |
 | Bot language | `en` (default) or `ru` |
 | Enable bot | Start or pause Telegram polling |
 
@@ -90,7 +98,41 @@ An ordinary message in **All** creates a new session topic in the default worksp
 
 If users are allowed to create threads, Telegram creates a topic before the bot receives the message; the bot then warns about the BotFather setting on startup.
 
+## Delete topics
+
+- `/topic delete <name or thread id>` deletes one known topic and its Telegram messages. Numeric targets must be real topic thread ids; ids larger than 2^31 (for example a user id) are rejected. Send `/id` inside the topic to read its id.
+- `/topic wipe` asks for confirmation first; send `/topic wipe confirm` to delete every topic known to the bot in this chat. DSH sessions themselves are not deleted.
+
+Topics are known after the bot creates them, after `/rename`, or after Telegram reports a topic creation/rename. Unknown topics cannot be listed through the Bot API.
+
+## Send into a topic
+
+
+Scripts, scheduled jobs, other plugins and agents can post into a topic by name or thread id. The message is also recorded in the session bound to that topic, without starting a turn; whoever answers there next sees it. If the topic has no session yet, the bot opens one in the configured workspace, as `/new` would.
+
+CLI from the package:
+
+```bash
+dsh-telegram-send --topic "Release" "Build finished"
+dsh-telegram-send --topic 54553 --file /tmp/report.pdf "Report attached"
+dsh-telegram-send --topic "Release" --no-wait "Queued notification"
+```
+
+The request goes through a file spool under `$DSH_HOME/telegram/outbox`, so it needs no bot token and waits while DSH is stopped. Topic names ignore case; an unknown or ambiguous name is an error, and nothing is created. The message goes to the chat that owns the topic; pass `--chat <id>` only when several chats have a topic with that name or thread id.
+
+Host plugins can call:
+
+```js
+await ctx.get('telegramTopics').send('Release', 'Build finished')
+await ctx.get('telegramTopics').send('Release', 'Build finished', [], { chat: 123456789 })
+```
+
+`telegramTopics.topics()` lists every known topic with its `chatId`, `threadId`, name and bound session.
+
+The model-facing tool is `telegram_send`.
+
 ## Troubleshooting topics
+
 
 If every message in **All** creates a new topic, enable this BotFather option:
 
@@ -104,6 +146,12 @@ A correct configuration contains:
 "threadedMode": true,
 "usersCanCreateTopics": false
 ```
+
+Global lifecycle notices (startup, forum configuration warnings) go to every allowed private chat and group; per-topic notices such as "Session opened" stay in that topic.
+
+Topic creation is single-shot: a network timeout is never retried, because retrying a `createForumTopic` that Telegram already committed creates a duplicate topic. Concurrent open requests for the same session are coalesced.
+
+Private-chat topics send with `message_thread_id`. If Telegram answers `message thread not found`, the bot retries once with `direct_messages_topic_id` (the Bot API 10 direct-message-topic field). A send that Telegram accepts without returning any topic field is treated as undelivered, so a deleted topic is recreated instead of silently receiving messages in All.
 
 ## Plugins page
 
@@ -174,7 +222,7 @@ node --check client.js
 npm test
 ```
 
-`index.js` is the Host half: Telegram polling, topic routing and the session bridge. `client.js` registers the Settings page and the Plugins-page note. The plugin adds no model-facing tools or system-prompt text; it connects Telegram to the existing DSH agent.
+`src/app.js` is the Host runtime: Telegram polling, topic routing and the session bridge. `src/update-ledger.js` persists Telegram update cursors, `src/admission.js` uses the native DSH session queue. `src/formatting.js`, `src/state.js`, `src/status.js`, `src/utils.js`, `src/errors.js`, `src/config.js` and `src/constants.js` hold the supporting layers. `src/message-context.js` builds reply/quote/forward context, `src/topics.js` resolves topic names, direct-message topic targets and delivery checks, and `src/outbox.js` powers `dsh-telegram-send`, and `src/models.js` reads the Web model catalog for the Telegram picker. `src/index.js` is the public entry point; root `index.js` is the loader-compatible wrapper. Root `client.js` is the loader-compatible client bundle. `src/client.js` contains the client source. The plugin registers the model-facing `telegram_send` tool for posting into a Telegram topic.
 
 ## License
 

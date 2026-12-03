@@ -1,10 +1,12 @@
+import './setup-home.js'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import https from 'node:https'
+import { STATUS_DIR } from '../src/constants.js'
 
 /**
  * One fake DSH agent that settles a Telegram turn without model streaming.
@@ -72,6 +74,8 @@ function makeContext(agent) {
 test('All message creates one topic, then the same topic continues', async () => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-telegram-test-'))
   process.env.DSH_HOME = home
+  await mkdir(STATUS_DIR, { recursive: true })
+  await writeFile(join(STATUS_DIR, 'state.json'), JSON.stringify({ version: 2, sessions: {}, threads: {}, updateLedger: {}, updateOffset: 0 }))
   const agent = makeAgent('session-one', '/tmp/default-workspace')
   const { ctx, cleanup, logs } = makeContext(agent)
   const calls = []
@@ -106,7 +110,7 @@ test('All message creates one topic, then the same topic continues', async () =>
                 message_id: 1,
                 date: 1,
                 chat: { id: 100, type: 'private' },
-                from: { id: 42 },
+                from: { id: 42, first_name: 'Ana', username: 'ana' },
                 message_thread_id: 1,
                 text: 'hello from All',
               },
@@ -130,7 +134,7 @@ test('All message creates one topic, then the same topic continues', async () =>
     return request
   }
   try {
-    const { apply } = await import('../index.js')
+    const { apply } = await import('../src/index.js')
     apply(ctx, {
       enabled: true,
       tokenRef: 'TEST_TOKEN',
@@ -146,6 +150,13 @@ test('All message creates one topic, then the same topic continues', async () =>
     assert.equal(topicCalls[0].body.name, 'New session')
     assert.equal(agent.received.length, 1, 'the initial prompt must reach the new agent')
     assert.equal(agent.received[0].content[0].text, 'hello from All')
+    const principal = agent.received[0].source.principal
+    assert.equal(principal.kind, 'telegram-user')
+    assert.equal(principal.id, '42')
+    assert.equal(principal.name, 'Ana')
+    assert.equal(principal.username, 'ana')
+    assert.equal(principal.chat.id, '100')
+    assert.equal(principal.chat.thread, 7001)
   } finally {
     cleanup()
     https.request = originalRequest
