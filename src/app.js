@@ -39,7 +39,7 @@ import { createUpdateAdmission } from './update-ledger.js'
 import { createOutbox } from './outbox.js'
 import { deliveredToTopic, isAutoCommandTopic, isTopicGone, resolveSendTarget, resolveTopicTarget, topicNameOf, topicTargetFor } from './topics.js'
 import { catalogKey, createModelCatalog, effortChoices, effortName, findModel, modelByKey, modelName, pageOf, pickedSelection, providerByKey, sessionModelOf, sameSelection } from './models.js'
-import { publishStatus } from './status.js'
+import { publishStatus, runtimeStatus } from './status.js'
 import {
   allowedChatsOf,
   allowedUsersOf,
@@ -655,6 +655,11 @@ export function apply(ctx, config) {
     const detail = messageOf(error)
     const kind = classifyError(error)
     warn(`${scope} [${kind}]: ${detail}`)
+    // A repeat of the error already on record (e.g. a credential store that
+    // keeps failing on every start retry) keeps its first-seen timestamp
+    // instead of rewriting status.json each time (hc#2239).
+    const previous = runtimeStatus.lastError
+    if (previous?.scope === scope && previous?.kind === kind && previous?.detail === detail) return
     void publishStatus({
       lastError: { scope, kind, detail, at: new Date().toISOString() },
       lastErrorKind: kind,
@@ -5127,17 +5132,21 @@ export function apply(ctx, config) {
       clearTimeout(startRetryTimer)
       startRetryTimer = undefined
     }
-    await publishStatus({
+    // The 'starting' snapshot is only written once a token is in hand. A start
+    // that ends disabled/idle/error publishes one merged snapshot instead, so a
+    // token-less retry loop re-publishes an identical status and publishStatus
+    // skips the write (hc#2239: a write every retry kept the Host awake).
+    const startingPatch = {
       state: 'starting',
       detail: '',
       username: '',
       tokenRef: tokenRefOf(config),
       usersCount: allowedUsersOf(config).length,
       chatsCount: allowedChatsOf(config).length,
-    })
+    }
     if (!isEnabled(config)) {
       info('runtime disabled')
-      await publishStatus({ state: 'disabled', detail: 'Enable bot is off' })
+      await publishStatus({ ...startingPatch, state: 'disabled', detail: 'Enable bot is off' })
       return
     }
     let token
@@ -5145,16 +5154,17 @@ export function apply(ctx, config) {
       token = await resolveToken()
     } catch (error) {
       reportError('token', error)
-      await publishStatus({ state: 'error', detail: messageOf(error) })
+      await publishStatus({ ...startingPatch, state: 'error', detail: messageOf(error) })
       scheduleStartRetry()
       return
     }
     if (token === undefined) {
-      await publishStatus({ state: 'idle', detail: 'TELEGRAM_BOT_TOKEN is not configured' })
+      await publishStatus({ ...startingPatch, state: 'idle', detail: 'TELEGRAM_BOT_TOKEN is not configured' })
       scheduleStartRetry()
       return
     }
     if (epoch !== startEpoch) return
+    await publishStatus(startingPatch)
     const controller = new AbortController()
     const current = {
       controller,
