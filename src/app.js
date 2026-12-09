@@ -3163,7 +3163,7 @@ export function apply(ctx, config) {
   async function createTopic(chatId, name, signal) {
     createTopicSeq += 1
     await publishStatus({ lastCreateTopicCall: { chatId, name, seq: createTopicSeq, at: Date.now() } })
-    const clean = shortLabel(name, 120) || 'DSH session'
+    const clean = shortLabel(name, 120) || 'Workain session'
     for (const candidate of [clean, `${clean} · ${randomUUID().slice(0, 4)}`]) {
       try {
         const topic = await call('createForumTopic', { chat_id: chatId, name: candidate }, signal)
@@ -3491,7 +3491,7 @@ export function apply(ctx, config) {
       chatId,
       threadId,
       messageId,
-      `<b>DSH sessions</b>\n\n${tr('Choose a workspace or open all sessions.', 'Выбери workspace или открой все сессии.')}`,
+      `<b>Workain sessions</b>\n\n${tr('Choose a workspace or open all sessions.', 'Выбери workspace или открой все сессии.')}`,
       rows,
       signal,
     )
@@ -3839,7 +3839,7 @@ export function apply(ctx, config) {
       await sendKeyboard(
         chatId,
         threadId,
-        tr('🆕 New DSH session. Send the first message.', '🆕 Новая DSH-сессия. Напиши первое сообщение.'),
+        tr('🆕 New Workain session. Send the first message.', '🆕 Новая сессия Workain. Напиши первое сообщение.'),
         [],
         signal,
       )
@@ -3902,7 +3902,7 @@ export function apply(ctx, config) {
       chatState.chatId,
       `🆕 ${tr('New session started in this topic.', 'В этом топике начата новая сессия.')}` +
         (typeof previousId === 'string'
-          ? `\n${tr('The previous session stays in DSH', 'Предыдущая сессия осталась в DSH')}: <code>${escapeHtml(previousId)}</code>`
+          ? `\n${tr('The previous session stays in Workain', 'Предыдущая сессия осталась в Workain')}: <code>${escapeHtml(previousId)}</code>`
           : ''),
       signal,
       chatState.threadId,
@@ -4049,7 +4049,7 @@ export function apply(ctx, config) {
       await rememberControlChat(chat.id)
       await send(
         chat.id,
-        `<b>DeepSeek Harness Telegram bot</b>\n\n` +
+        `<b>Workain Telegram bot</b>\n\n` +
           `✅ <b>${tr('Telegram bot enabled', 'Telegram-бот включён')}</b>\n` +
           `${tr('Connected as', 'Подключён как')} @${me?.username ?? 'unknown'}.\n` +
           `Your user id: <code>${from.id}</code>\n` +
@@ -5382,7 +5382,7 @@ export function apply(ctx, config) {
   /** Model-facing tool for sending into a topic. */
   const sendTool = {
     name: 'telegram_send',
-    description: 'Send a message, and optionally files, into a Telegram topic of the DSH Telegram bot, addressed by topic name or thread id. The message appears in the topic and is recorded in the session bound to that topic, which sees it on its next turn; no turn is started. Use it to notify the user on Telegram. Fails on an unknown or ambiguous topic name.',
+    description: 'Send a message, and optionally files, into a Telegram topic of the Workain Telegram bot, addressed by topic name or thread id. The message appears in the topic and is recorded in the session bound to that topic, which sees it on its next turn; no turn is started. Use it to notify the user on Telegram. Fails on an unknown or ambiguous topic name.',
     parameters: {
       type: 'object',
       properties: {

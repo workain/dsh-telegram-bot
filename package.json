@@ -1,7 +1,7 @@
 {
   "name": "dsh-telegram-bot",
   "version": "0.4.1-workain.1",
-  "description": "Telegram sessions, topics, model controls and approvals for DeepSeek Harness.",
+  "description": "Telegram sessions, topics, model controls and approvals for Workain.",
   "type": "module",
   "main": "./index.js",
   "exports": {
